@@ -4,11 +4,11 @@ import { useCart } from '../context/CartContext';
 import Header from '../components/Header';
 import './cart.css';
 import semImagem from '../assets/ProdutoSemImagem/semimagem.png';
-import { getAuthToken, getAuthUser, getImageUrl, calculateShipping, criarPedido } from '../services/api';
+import { getAuthToken, getAuthUser, getImageUrl, calculateShipping } from '../services/api';
 import { formatPrice } from '../utils/productUtils';
 
 function CartPage() {
-  const { cart, removeFromCart, clearCart, addToCart, decreaseQuantity, isCartLoading, cartError } = useCart();
+  const { cart, removeFromCart, clearCart, addToCart, decreaseQuantity } = useCart();
   const navigate = useNavigate();
   const [couponCode, setCouponCode] = useState('');
   const [couponDiscount, setCouponDiscount] = useState(0);
@@ -18,36 +18,16 @@ function CartPage() {
   const [isLoadingShipping, setIsLoadingShipping] = useState(false);
   const [shippingError, setShippingError] = useState('');
   const [shippingSuccess, setShippingSuccess] = useState(false);
-  const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
-  const [checkoutError, setCheckoutError] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('whatsapp');
-  const [observacoes, setObservacoes] = useState('');
-  const [openWhatsAppAfterOrder, setOpenWhatsAppAfterOrder] = useState(true);
-  const [deliveryAddress, setDeliveryAddress] = useState({
-    nome_destinatario: '',
-    cep: '',
-    rua: '',
-    numero: '',
-    complemento: '',
-    bairro: '',
-    cidade: '',
-    estado: '',
-    telefone: '',
-  });
 
   // Usar itens do cart
   const displayItems = Array.isArray(cart.items) ? cart.items : [];
 
   const handleIncrease = (product) => {
-    void addToCart(product).catch((error) => {
-      console.error('Erro ao adicionar item ao carrinho:', error);
-    });
+    addToCart(product);
   };
 
   const handleDecrease = (productId) => {
-    void decreaseQuantity(productId).catch((error) => {
-      console.error('Erro ao atualizar quantidade do carrinho:', error);
-    });
+    decreaseQuantity(productId);
   };
 
   const getProductPrice = (product) => Number(product.preco_venda ?? product.preco ?? 0) || 0;
@@ -65,19 +45,6 @@ function CartPage() {
   const total = subtotal + shippingCost - couponDiscount;
   
   const totalItems = displayItems.reduce((total, item) => total + item.quantity, 0);
-
-  if (isCartLoading) {
-    return (
-      <div>
-        <Header />
-        <main>
-          <div className="cart-container">
-            <div className="cart-loading">Carregando carrinho...</div>
-          </div>
-        </main>
-      </div>
-    );
-  }
 
   const validateCEP = (cepValue) => {
     const cleanCEP = cepValue.replace(/\D/g, '');
@@ -144,7 +111,7 @@ function CartPage() {
     }
   };
 
-  const buildWhatsAppMessage = (user, pedido) => {
+  const buildWhatsAppMessage = (user) => {
     const productLines = displayItems.map(({ product, quantity }) => {
       const itemTotal = getProductPrice(product) * quantity;
       return `* ${product.nome} (${quantity}x) - R$ ${formatPrice(itemTotal)}`;
@@ -154,7 +121,7 @@ function CartPage() {
     const userPhone = user?.telefone || '';
 
     return [
-      pedido ? `Olá! Acabei de criar o pedido ${pedido.numero_pedido}:` : 'Olá! Gostaria de fazer um pedido:',
+      'Olá! Gostaria de fazer um pedido:',
       '',
       ...productLines,
       '',
@@ -167,51 +134,17 @@ function CartPage() {
     ].join('\n');
   };
 
-  const updateDeliveryAddress = (field, value) => {
-    setDeliveryAddress((current) => ({
-      ...current,
-      [field]: field === 'cep' ? value.replace(/\D/g, '').slice(0, 8) : value,
-    }));
-  };
-
-  const handleCheckout = async (event) => {
-    event.preventDefault();
+  const handleCheckoutWhatsApp = () => {
     if (displayItems.length === 0) return;
-    setCheckoutError('');
 
     if (!getAuthToken()) {
       navigate('/login', { state: { from: '/carrinho' } });
       return;
     }
 
-    try {
-      setIsSubmittingOrder(true);
-      const pedido = await criarPedido({
-        itens: displayItems.map(({ product, quantity }) => ({
-          id_produto: product.id,
-          quantidade: quantity,
-        })),
-        endereco_entrega: deliveryAddress,
-        metodo_pagamento: paymentMethod,
-        observacoes,
-        frete: selectedShipping ? { name: selectedShipping.name } : null,
-      });
-
-      const user = getAuthUser();
-      clearCart();
-
-      if (openWhatsAppAfterOrder) {
-        const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(buildWhatsAppMessage(user, pedido))}`;
-        window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
-      }
-
-      navigate(`/meus-pedidos/${pedido.id}`, { state: { created: true } });
-    } catch (error) {
-      console.error('Erro ao criar pedido:', error);
-      setCheckoutError(error.message || 'Nao foi possivel finalizar o pedido.');
-    } finally {
-      setIsSubmittingOrder(false);
-    }
+    const user = getAuthUser();
+    const whatsappUrl = `https://wa.me/?text=${encodeURIComponent(buildWhatsAppMessage(user))}`;
+    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -219,12 +152,6 @@ function CartPage() {
       <Header />
       <main>
         <div className="cart-container">
-          {cartError && !isCartLoading && (
-            <div className="cart-loading">
-              {cartError}
-            </div>
-          )}
-
           <div className="cart-items">
             <div className="cart-header">
               <h2>Seu Carrinho</h2>
@@ -257,16 +184,7 @@ function CartPage() {
                     <Link to={`/produto/${product.id}`} className="item-title">{product.nome}</Link>
                   </div>
                   <div className="item-actions">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void removeFromCart(product.id).catch((error) => {
-                          console.error('Erro ao remover item do carrinho:', error);
-                        });
-                      }}
-                    >
-                      Excluir
-                    </button>
+                    <button type="button" onClick={() => removeFromCart(product.id)}>Excluir</button>
                   </div>
                 </div>
 
@@ -283,7 +201,7 @@ function CartPage() {
             ))}
           </div>
 
-          <form className="cart-summary" onSubmit={handleCheckout}>
+          <div className="cart-summary">
             <h3 className="summary-title">Resumo da compra</h3>
             <div className="summary-item">
               <span>Produtos ({totalItems})</span>
@@ -301,7 +219,7 @@ function CartPage() {
                   maxLength="8"
                   className={shippingError && cep ? 'input-error' : ''}
                 />
-                <button type="button" onClick={handleCalculateShipping} disabled={isLoadingShipping}>
+                <button onClick={handleCalculateShipping} disabled={isLoadingShipping}>
                   {isLoadingShipping ? 'Calculando...' : 'Calcular'}
                 </button>
               </div>
@@ -347,105 +265,10 @@ function CartPage() {
               <span>Total</span>
               <span>R$ {formatPrice(total)}</span>
             </div>
-
-            <div className="checkout-form">
-              <h4>Entrega</h4>
-              <input
-                type="text"
-                value={deliveryAddress.nome_destinatario}
-                onChange={(event) => updateDeliveryAddress('nome_destinatario', event.target.value)}
-                placeholder="Nome do destinatário"
-                required
-              />
-              <input
-                type="text"
-                value={deliveryAddress.cep}
-                onChange={(event) => updateDeliveryAddress('cep', event.target.value)}
-                placeholder="CEP"
-                required
-              />
-              <input
-                type="text"
-                value={deliveryAddress.rua}
-                onChange={(event) => updateDeliveryAddress('rua', event.target.value)}
-                placeholder="Rua"
-                required
-              />
-              <div className="checkout-row">
-                <input
-                  type="text"
-                  value={deliveryAddress.numero}
-                  onChange={(event) => updateDeliveryAddress('numero', event.target.value)}
-                  placeholder="Número"
-                  required
-                />
-                <input
-                  type="text"
-                  value={deliveryAddress.complemento}
-                  onChange={(event) => updateDeliveryAddress('complemento', event.target.value)}
-                  placeholder="Complemento"
-                />
-              </div>
-              <input
-                type="text"
-                value={deliveryAddress.bairro}
-                onChange={(event) => updateDeliveryAddress('bairro', event.target.value)}
-                placeholder="Bairro"
-                required
-              />
-              <div className="checkout-row">
-                <input
-                  type="text"
-                  value={deliveryAddress.cidade}
-                  onChange={(event) => updateDeliveryAddress('cidade', event.target.value)}
-                  placeholder="Cidade"
-                  required
-                />
-                <input
-                  type="text"
-                  value={deliveryAddress.estado}
-                  onChange={(event) => updateDeliveryAddress('estado', event.target.value.slice(0, 2).toUpperCase())}
-                  placeholder="UF"
-                  required
-                />
-              </div>
-              <input
-                type="text"
-                value={deliveryAddress.telefone}
-                onChange={(event) => updateDeliveryAddress('telefone', event.target.value)}
-                placeholder="Telefone"
-              />
-
-              <h4>Pagamento</h4>
-              <select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value)}>
-                <option value="whatsapp">Combinar pelo WhatsApp</option>
-                <option value="pix">Pix</option>
-                <option value="cartao">Cartão</option>
-                <option value="dinheiro">Dinheiro</option>
-                <option value="boleto">Boleto</option>
-              </select>
-              <textarea
-                value={observacoes}
-                onChange={(event) => setObservacoes(event.target.value)}
-                placeholder="Observações para o pedido"
-                rows="3"
-              />
-              <label className="checkout-checkbox">
-                <input
-                  type="checkbox"
-                  checked={openWhatsAppAfterOrder}
-                  onChange={(event) => setOpenWhatsAppAfterOrder(event.target.checked)}
-                />
-                Enviar resumo pelo WhatsApp após salvar
-              </label>
-            </div>
-
-            {checkoutError && <div className="checkout-error">{checkoutError}</div>}
-
-            <button className="btn-checkout" type="submit" disabled={displayItems.length === 0 || isSubmittingOrder}>
-              {isSubmittingOrder ? 'Criando pedido...' : 'Finalizar pedido'}
+            <button className="btn-checkout" type="button" onClick={handleCheckoutWhatsApp} disabled={displayItems.length === 0}>
+              Continuar compra
             </button>
-          </form>
+          </div>
         </div>
       </main>
     </div>

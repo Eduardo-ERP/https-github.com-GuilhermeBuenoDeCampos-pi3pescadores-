@@ -32,10 +32,6 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.BIGINT,
         allowNull: false,
       },
-      nome_produto: {
-        type: DataTypes.STRING(180),
-        allowNull: false,
-      },
       quantidade: {
         type: DataTypes.INTEGER,
         allowNull: false,
@@ -44,7 +40,11 @@ module.exports = (sequelize, DataTypes) => {
         type: DataTypes.DECIMAL(12, 2),
         allowNull: false,
       },
-      subtotal: {
+      custo_unitario: {
+        type: DataTypes.DECIMAL(12, 2),
+        allowNull: false,
+      },
+      total: {
         type: DataTypes.DECIMAL(12, 2),
         allowNull: false,
       },

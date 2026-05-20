@@ -28,7 +28,6 @@ npm run dev
 
 - `src/components` - componentes reutilizáveis
 - `src/pages` - página inicial e página de produto
-- `src/data/products.js` - dados mock dos produtos
 - `src/styles/globals.css` - estilos globais
 
 ## Funcionalidades

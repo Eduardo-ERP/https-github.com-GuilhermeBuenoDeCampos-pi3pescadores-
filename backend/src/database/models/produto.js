@@ -21,7 +21,7 @@ module.exports = (sequelize, DataTypes) => {
       });
 
       Produto.hasMany(models.PedidoItem, {
-        as: 'pedidoItens',
+        as: 'itensPedido',
         foreignKey: 'id_produto',
       });
     }

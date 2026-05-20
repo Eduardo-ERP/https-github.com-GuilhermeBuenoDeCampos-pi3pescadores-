@@ -2,8 +2,6 @@ const { Router } = require('express');
 const multer = require('multer');
 const path = require('path');
 const produtoController = require('../controllers/produtoController');
-const authenticate = require('../middlewares/authenticate');
-const authorize = require('../middlewares/authorize');
 
 const router = Router();
 
@@ -13,39 +11,23 @@ const storage = multer.diskStorage({
   },
   filename: function (req, file, cb) {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, `${uniqueSuffix}-${file.originalname}`);
+    cb(null, uniqueSuffix + '-' + file.originalname);
   }
 });
 
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/avif'];
+const upload = multer({ storage: storage });
 
-function imageFileFilter(req, file, cb) {
-  if (ALLOWED_IMAGE_TYPES.includes(file.mimetype)) {
-    return cb(null, true);
-  }
-
-  cb(new Error('Apenas imagens JPEG, PNG, WEBP ou AVIF são permitidas.'));
-}
-
-const upload = multer({
-  storage,
-  limits: {
-    fileSize: 5 * 1024 * 1024, // 5MB por imagem
-  },
-  fileFilter: imageFileFilter,
-});
-
-// Public routes (read-only)
 router.get('/', produtoController.listar);
 router.get('/nome/:nome', produtoController.detalharPorNome);
 router.get('/:id', produtoController.detalhar);
-
-// Protected routes (admin/funcionario only)
-router.post('/', authenticate, authorize('admin', 'funcionario'), upload.array('imagens', 10), produtoController.criar);
-router.post('/:id/imagens', authenticate, authorize('admin', 'funcionario'), produtoController.adicionarImagem);
-router.post('/:id/movimentacoes', authenticate, authorize('admin', 'funcionario'), produtoController.registrarMovimentacao);
-router.put('/:id', authenticate, authorize('admin', 'funcionario'), upload.array('imagens', 10), produtoController.atualizar);
-router.post('/:id', authenticate, authorize('admin', 'funcionario'), upload.array('imagens', 10), produtoController.atualizar);
-router.post('/movimentacoes/massa', authenticate, authorize('admin', 'funcionario'), produtoController.registrarMovimentacoesEmMassa);
+router.post('/', upload.array('imagens', 10), produtoController.criar);
+router.post('/:id/imagens', produtoController.adicionarImagem);
+router.post('/:id/movimentacoes', produtoController.registrarMovimentacao);
+// edit product
+router.put('/:id', upload.array('imagens', 10), produtoController.atualizar);
+// also accept POST for updates (multipart forms are more reliably sent via POST from browsers)
+router.post('/:id', upload.array('imagens', 10), produtoController.atualizar);
+// lançamento em massa: aceita { movimentacoes: [{ id_produto, tipo, quantidade, motivo }] }
+router.post('/movimentacoes/massa', produtoController.registrarMovimentacoesEmMassa);
 
 module.exports = router;

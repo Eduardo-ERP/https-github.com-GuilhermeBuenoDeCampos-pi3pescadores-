@@ -1,66 +1,19 @@
-import { BACKEND_URL, API_URL } from '../config/appConfig';
-
-export { BACKEND_URL, API_URL };
-
 /**
  * API Configuration & Utilities
- * Handles backend API requests and exposes the shared backend URL configuration.
+ * 
+ * Gerencia todas as chamadas HTTP para o backend
+ * Centraliza a URL base para facilitar mudanças entre dev/produção
+ * 
+ * IMPORTANTE: Para produção, configurar VITE_BACKEND_URL no .env
+ * Exemplo .env:
+ * - DEV: VITE_BACKEND_URL=https://pi3pescadores.onrender.com
+ * - PROD: VITE_BACKEND_URL=https://api.seudominio.com
  */
 
-const GUEST_TOKEN_KEY = 'guest_token';
+// URL base do backend local
+export const BACKEND_URL = 'https://pi3pescadores.onrender.com';
 
-function notifyAuthSessionChanged() {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event('auth-session-changed'));
-  }
-}
-
-export function getGuestToken() {
-  return localStorage.getItem(GUEST_TOKEN_KEY);
-}
-
-export function ensureGuestToken() {
-  const existing = getGuestToken();
-
-  if (existing) {
-    return existing;
-  }
-
-  const token = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  localStorage.setItem(GUEST_TOKEN_KEY, token);
-  return token;
-}
-
-export function rotateGuestToken() {
-  localStorage.removeItem(GUEST_TOKEN_KEY);
-  return ensureGuestToken();
-}
-
-function buildCartHeaders(extraHeaders = {}) {
-  const headers = {
-    ...extraHeaders,
-  };
-
-  const authToken = getAuthToken();
-  const guestToken = ensureGuestToken();
-
-  if (authToken) {
-    headers.Authorization = `Bearer ${authToken}`;
-  }
-
-  if (guestToken) {
-    headers['x-guest-token'] = guestToken;
-  }
-
-  return headers;
-}
-
-export function getAuthHeaders() {
-  const token = getAuthToken();
-  return token ? { 'Authorization': `Bearer ${token}` } : {};
-}
+const API_URL = `${BACKEND_URL}/api`;
 
 async function parseApiError(response, fallbackMessage) {
   try {
@@ -87,14 +40,10 @@ export async function registerUser(payload) {
 }
 
 export async function loginUser(payload) {
-  const guestToken = ensureGuestToken();
   const response = await fetch(`${API_URL}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ...payload,
-      guest_token: guestToken,
-    }),
+    body: JSON.stringify(payload),
   });
 
   if (!response.ok) {
@@ -126,18 +75,64 @@ export function getAuthUser() {
 export function saveAuthSession(session) {
   localStorage.setItem('authToken', session.token);
   localStorage.setItem('authUser', JSON.stringify(session.usuario));
-  notifyAuthSessionChanged();
 }
 
-export function clearAuthSession(options = {}) {
+export function clearAuthSession() {
   localStorage.removeItem('authToken');
   localStorage.removeItem('authUser');
+}
 
-  if (options.rotateGuestToken) {
-    rotateGuestToken();
+function getAuthHeaders() {
+  const token = getAuthToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+function buildQueryString(filters = {}) {
+  const params = new URLSearchParams();
+
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      params.append(key, value);
+    }
+  });
+
+  return params.toString();
+}
+
+export async function fetchDashboardFinanceiro(filters = {}) {
+  const queryString = buildQueryString(filters);
+  const response = await fetch(`${API_URL}/dashboard/financeiro${queryString ? `?${queryString}` : ''}`, {
+    headers: getAuthHeaders(),
+  });
+
+  if (!response.ok) {
+    throw new Error(await parseApiError(response, 'Nao foi possivel carregar o dashboard financeiro.'));
   }
 
-  notifyAuthSessionChanged();
+  const result = await response.json();
+  return result.data;
+}
+
+export async function exportDashboardFinanceiro(filters = {}, formato = 'csv') {
+  const queryString = buildQueryString({ ...filters, formato });
+  const response = await fetch(`${API_URL}/dashboard/financeiro/exportar?${queryString}`, {
+    headers: getAuthHeaders(),
+  });
+
+  if (!response.ok) {
+    throw new Error(await parseApiError(response, 'Nao foi possivel exportar o relatorio financeiro.'));
+  }
+
+  const blob = await response.blob();
+  const filename = formato === 'csv' ? 'dashboard-financeiro.csv' : 'dashboard-financeiro.json';
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 /**
@@ -236,9 +231,7 @@ export async function fetchProductByName(nome) {
  * @throws {Error} Se falhar requisição
  */
 export async function fetchProdutosAleatorios() {
-  const response = await fetch(`${API_URL}/auditoria/aleatorios`, {
-    headers: { ...getAuthHeaders() },
-  });
+  const response = await fetch(`${API_URL}/auditoria/aleatorios`);
   
   if (!response.ok) {
     throw new Error(`Failed to fetch random products: ${response.statusText}`);
@@ -258,7 +251,7 @@ export async function fetchProdutosAleatorios() {
 export async function salvarAuditoria(auditorias) {
   const response = await fetch(`${API_URL}/auditoria/salvar`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ auditorias })
   });
   
@@ -279,9 +272,7 @@ export async function salvarAuditoria(auditorias) {
  * @throws {Error} Se falhar requisição
  */
 export async function fetchHistoricoAuditoria(page = 1, limit = 10) {
-  const response = await fetch(`${API_URL}/auditoria/historico?page=${page}&limit=${limit}`, {
-    headers: { ...getAuthHeaders() },
-  });
+  const response = await fetch(`${API_URL}/auditoria/historico?page=${page}&limit=${limit}`);
   
   if (!response.ok) {
     throw new Error(`Failed to fetch audit history: ${response.statusText}`);
@@ -292,9 +283,7 @@ export async function fetchHistoricoAuditoria(page = 1, limit = 10) {
 }
 
 export async function fetchMediaAcuracidade() {
-  const response = await fetch(`${API_URL}/auditoria/acuracidade-media`, {
-    headers: { ...getAuthHeaders() },
-  });
+  const response = await fetch(`${API_URL}/auditoria/acuracidade-media`);
 
   if (!response.ok) {
     throw new Error(await parseApiError(response, `Failed to fetch accuracy average: ${response.statusText}`));
@@ -320,9 +309,7 @@ export async function registrarPalavraPesquisada(palavra) {
 }
 
 export async function fetchPalavrasMaisPesquisadas(limit = 5) {
-  const response = await fetch(`${API_URL}/pesquisas/mais-pesquisadas?limit=${limit}`, {
-    headers: { ...getAuthHeaders() },
-  });
+  const response = await fetch(`${API_URL}/pesquisas/mais-pesquisadas?limit=${limit}`);
 
   if (!response.ok) {
     throw new Error(await parseApiError(response, 'Nao foi possivel carregar as palavras mais pesquisadas.'));
@@ -361,69 +348,12 @@ export async function fetchCategories() {
 export async function updateProductStatus(id, ativo) {
   const response = await fetch(`${API_URL}/produtos/${id}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ativo })
   });
   
   if (!response.ok) {
     throw new Error(await parseApiError(response, `Failed to update product status: ${response.statusText}`));
-  }
-
-  const result = await response.json();
-  return result.data;
-}
-
-export async function fetchCart() {
-  const response = await fetch(`${API_URL}/cart`, {
-    headers: buildCartHeaders(),
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Nao foi possivel carregar o carrinho.'));
-  }
-
-  const result = await response.json();
-  return result.data;
-}
-
-export async function addCartItem(payload) {
-  const response = await fetch(`${API_URL}/cart/items`, {
-    method: 'POST',
-    headers: buildCartHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Nao foi possivel adicionar o item ao carrinho.'));
-  }
-
-  const result = await response.json();
-  return result.data;
-}
-
-export async function updateCartItem(itemId, payload) {
-  const response = await fetch(`${API_URL}/cart/items/${itemId}`, {
-    method: 'PATCH',
-    headers: buildCartHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Nao foi possivel atualizar o item do carrinho.'));
-  }
-
-  const result = await response.json();
-  return result.data;
-}
-
-export async function removeCartItem(itemId) {
-  const response = await fetch(`${API_URL}/cart/items/${itemId}`, {
-    method: 'DELETE',
-    headers: buildCartHeaders(),
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Nao foi possivel remover o item do carrinho.'));
   }
 
   const result = await response.json();
@@ -442,142 +372,4 @@ export async function calculateShipping(payload) {
     }
 
     return response.json();
-}
-
-/**
- * Usuários CRUD (Admin)
- */
-
-export async function fetchUsuarios() {
-  const response = await fetch(`${API_URL}/usuarios`, {
-    headers: { ...getAuthHeaders() },
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Falha ao carregar usuários'));
-  }
-
-  const result = await response.json();
-  return result.data || [];
-}
-
-export async function fetchUsuarioById(id) {
-  const response = await fetch(`${API_URL}/usuarios/${id}`, {
-    headers: { ...getAuthHeaders() },
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Usuário não encontrado'));
-  }
-
-  const result = await response.json();
-  return result.data;
-}
-
-export async function criarUsuario(payload) {
-  const response = await fetch(`${API_URL}/usuarios`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Falha ao criar usuário'));
-  }
-
-  const result = await response.json();
-  return result.data;
-}
-
-export async function atualizarUsuario(id, payload) {
-  const response = await fetch(`${API_URL}/usuarios/${id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Falha ao atualizar usuário'));
-  }
-
-  const result = await response.json();
-  return result.data;
-}
-
-export async function excluirUsuario(id) {
-  const response = await fetch(`${API_URL}/usuarios/${id}`, {
-    method: 'DELETE',
-    headers: { ...getAuthHeaders() },
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Falha ao excluir usuário'));
-  }
-}
-
-/**
- * Pedidos
- */
-
-export async function criarPedido(payload) {
-  const response = await fetch(`${API_URL}/pedidos`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Nao foi possivel criar o pedido.'));
-  }
-
-  const result = await response.json();
-  return result.data;
-}
-
-export async function fetchMeusPedidos(params = {}) {
-  const query = new URLSearchParams();
-
-  if (params.page) query.append('page', params.page);
-  if (params.limit) query.append('limit', params.limit);
-  if (params.status) query.append('status', params.status);
-  if (params.search) query.append('search', params.search);
-
-  const queryString = query.toString();
-  const response = await fetch(`${API_URL}/pedidos/meus${queryString ? `?${queryString}` : ''}`, {
-    headers: { ...getAuthHeaders() },
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Nao foi possivel carregar seus pedidos.'));
-  }
-
-  return response.json();
-}
-
-export async function fetchMeuPedido(id) {
-  const response = await fetch(`${API_URL}/pedidos/meus/${id}`, {
-    headers: { ...getAuthHeaders() },
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Pedido nao encontrado.'));
-  }
-
-  const result = await response.json();
-  return result.data;
-}
-
-export async function atualizarStatusPedido(id, status) {
-  const response = await fetch(`${API_URL}/pedidos/${id}/status`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
-    body: JSON.stringify({ status }),
-  });
-
-  if (!response.ok) {
-    throw new Error(await parseApiError(response, 'Nao foi possivel atualizar o pedido.'));
-  }
-
-  const result = await response.json();
-  return result.data;
 }

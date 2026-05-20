@@ -9,17 +9,27 @@ import {
   LinearScale,
   LineElement,
   PointElement,
-  RadialLinearScale,
   Tooltip,
 } from 'chart.js';
-import { Bar, Doughnut, Line, Radar } from 'react-chartjs-2';
-import { FiArrowLeft, FiLogOut, FiPackage, FiRefreshCw, FiUser, FiUsers } from 'react-icons/fi';
-import { Link, useNavigate } from 'react-router-dom';
+import { Bar, Doughnut, Line } from 'react-chartjs-2';
+import {
+  FiActivity,
+  FiAlertTriangle,
+  FiBarChart2,
+  FiCalendar,
+  FiDollarSign,
+  FiDownload,
+  FiMoon,
+  FiPrinter,
+  FiRefreshCw,
+  FiShoppingBag,
+  FiSun,
+  FiTarget,
+  FiTrendingUp,
+  FiUsers,
+} from 'react-icons/fi';
 import logo from '../assets/logo/logo.png';
-import nsaVerde from '../assets/logo/nsa-verde.png';
-import nsaAmarelo from '../assets/logo/nsa-amarelo.png';
-import nsaVermelho from '../assets/logo/nsa-vermelho.png';
-import { clearAuthSession, fetchMediaAcuracidade, fetchPalavrasMaisPesquisadas, getAuthUser } from '../services/api';
+import { exportDashboardFinanceiro, fetchDashboardFinanceiro } from '../services/api';
 import styles from './AdminDashboard.module.css';
 
 ChartJS.register(
@@ -31,377 +41,475 @@ ChartJS.register(
   LinearScale,
   LineElement,
   PointElement,
-  RadialLinearScale,
   Tooltip
 );
 
-const chartColors = {
-  navy: '#10182c',
-  blue: '#5366aa',
-  slate: '#536073',
-  sky: '#98c7f2',
-  gold: '#f3d870',
-  teal: '#08936f',
-  softTeal: '#c8ded6',
-  grid: 'rgba(16, 24, 44, 0.08)',
-};
+const currency = new Intl.NumberFormat('pt-BR', {
+  style: 'currency',
+  currency: 'BRL',
+});
 
-const commonOptions = {
-  responsive: true,
-  maintainAspectRatio: false,
-  plugins: {
-    legend: {
-      labels: {
-        boxWidth: 14,
-        color: '#5a5a5a',
-        font: { size: 11 },
-      },
-    },
-  },
-};
+const monthNames = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
+const chartPalette = ['#2563eb', '#16a34a', '#f59e0b', '#dc2626', '#7c3aed', '#0891b2', '#db2777', '#475569'];
+
+function formatMoney(value) {
+  return currency.format(Number(value || 0));
+}
+
+function formatPercent(value) {
+  const number = Number(value || 0);
+  return `${number > 0 ? '+' : ''}${number.toFixed(2)}%`;
+}
+
+function formatDate(value) {
+  if (!value) return '--';
+  const normalized = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? `${value}T00:00:00`
+    : value;
+  return new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit' }).format(new Date(normalized));
+}
+
+function buildDefaultFilters() {
+  const today = new Date();
+  return {
+    periodo: 'mes',
+    mes: String(today.getMonth() + 1).padStart(2, '0'),
+    ano: String(today.getFullYear()),
+    inicio: '',
+    fim: '',
+  };
+}
+
+function KpiCard({ icon: Icon, label, value, detail, tone = 'blue' }) {
+  return (
+    <article className={`${styles.kpiCard} ${styles[tone]}`}>
+      <span className={styles.kpiIcon}><Icon /></span>
+      <div>
+        <p>{label}</p>
+        <strong>{value}</strong>
+        {detail && <small>{detail}</small>}
+      </div>
+    </article>
+  );
+}
+
+function SkeletonDashboard() {
+  return (
+    <div className={styles.skeletonGrid}>
+      {Array.from({ length: 10 }).map((_, index) => (
+        <span key={index} className={styles.skeleton} />
+      ))}
+    </div>
+  );
+}
 
 function AdminDashboard() {
-  const navigate = useNavigate();
-  const [accuracy, setAccuracy] = useState(null);
-  const [loadingAccuracy, setLoadingAccuracy] = useState(true);
-  const [accuracyError, setAccuracyError] = useState('');
-  const [topSearches, setTopSearches] = useState([]);
-  const [loadingSearches, setLoadingSearches] = useState(true);
+  const [filters, setFilters] = useState(buildDefaultFilters);
+  const [dashboard, setDashboard] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState('');
+  const [darkMode, setDarkMode] = useState(false);
+
+  const requestFilters = useMemo(() => {
+    if (filters.periodo === 'personalizado') {
+      return {
+        periodo: filters.periodo,
+        inicio: filters.inicio,
+        fim: filters.fim,
+      };
+    }
+
+    return {
+      periodo: filters.periodo,
+      mes: filters.mes,
+      ano: filters.ano,
+    };
+  }, [filters]);
 
   useEffect(() => {
-    let isMounted = true;
+    let active = true;
 
-    async function loadDashboardData() {
+    async function load() {
       try {
-        setLoadingAccuracy(true);
-        setLoadingSearches(true);
-        setAccuracyError('');
-        const [accuracyData, searchesData] = await Promise.all([
-          fetchMediaAcuracidade(),
-          fetchPalavrasMaisPesquisadas(5),
-        ]);
-
-        if (isMounted) {
-          setAccuracy(accuracyData);
-          setTopSearches(searchesData);
+        setLoading(true);
+        setError('');
+        const data = await fetchDashboardFinanceiro(requestFilters);
+        if (active) {
+          setDashboard(data);
         }
-      } catch (error) {
-        if (isMounted) {
-          setAccuracyError(error.message);
+      } catch (loadError) {
+        if (active) {
+          setError(loadError.message);
         }
       } finally {
-        if (isMounted) {
-          setLoadingAccuracy(false);
-          setLoadingSearches(false);
+        if (active) {
+          setLoading(false);
         }
       }
     }
 
-    loadDashboardData();
+    load();
+    const interval = setInterval(load, 60000);
 
     return () => {
-      isMounted = false;
+      active = false;
+      clearInterval(interval);
     };
-  }, []);
+  }, [requestFilters]);
 
-  const accuracyValue = Math.max(0, Math.min(100, Number(accuracy?.media_acuracidade || 0)));
-  const topSearch = topSearches[0];
+  const chartOptions = useMemo(() => ({
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { intersect: false, mode: 'index' },
+    plugins: {
+      legend: {
+        labels: {
+          color: darkMode ? '#d6deea' : '#475569',
+          boxWidth: 12,
+          font: { size: 11 },
+        },
+      },
+      tooltip: {
+        callbacks: {
+          label: (context) => `${context.dataset.label}: ${formatMoney(context.raw)}`,
+        },
+      },
+    },
+    scales: {
+      x: {
+        grid: { display: false },
+        ticks: { color: darkMode ? '#b7c4d6' : '#64748b' },
+      },
+      y: {
+        beginAtZero: true,
+        grid: { color: darkMode ? 'rgba(214, 222, 234, 0.08)' : 'rgba(15, 23, 42, 0.08)' },
+        ticks: {
+          color: darkMode ? '#b7c4d6' : '#64748b',
+          callback: (value) => formatMoney(value),
+        },
+      },
+    },
+  }), [darkMode]);
 
-  // Determine color and image based on accuracy percentage
-  const getAccuracyMetrics = (value) => {
-    if (value >= 95) {
-      return {
-        color: '#27ae60',
-        image: nsaVerde,
-        label: 'Excelente',
-      };
-    } else if (value >= 90 && value < 95) {
-      return {
-        color: '#f39c12',
-        image: nsaAmarelo,
-        label: 'Bom',
-      };
-    } else {
-      return {
-        color: '#e74c3c',
-        image: nsaVermelho,
-        label: 'Alerta',
-      };
+  const dailyRevenueData = useMemo(() => {
+    const rows = dashboard?.graficos?.faturamento_diario || [];
+    return {
+      labels: rows.map((row) => formatDate(row.data)),
+      datasets: [
+        {
+          label: 'Faturamento diario',
+          data: rows.map((row) => Number(row.faturamento || 0)),
+          borderColor: '#2563eb',
+          backgroundColor: 'rgba(37, 99, 235, 0.14)',
+          pointRadius: 3,
+          tension: 0.35,
+          fill: true,
+        },
+      ],
+    };
+  }, [dashboard]);
+
+  const monthlyComparisonData = useMemo(() => {
+    const rows = dashboard?.graficos?.comparacao_mensal || [];
+    return {
+      labels: rows.map((row) => monthNames[Number(row.mes) - 1] || row.mes),
+      datasets: [
+        {
+          label: 'Faturamento por mes',
+          data: rows.map((row) => Number(row.faturamento || 0)),
+          backgroundColor: 'rgba(22, 163, 74, 0.76)',
+          borderRadius: 6,
+        },
+      ],
+    };
+  }, [dashboard]);
+
+  const categoryData = useMemo(() => {
+    const rows = dashboard?.graficos?.categorias || [];
+    return {
+      labels: rows.map((row) => row.nome),
+      datasets: [
+        {
+          label: 'Categorias',
+          data: rows.map((row) => Number(row.faturamento || 0)),
+          backgroundColor: rows.map((_, index) => chartPalette[index % chartPalette.length]),
+          borderColor: '#ffffff',
+          borderWidth: 2,
+        },
+      ],
+    };
+  }, [dashboard]);
+
+  const paymentData = useMemo(() => {
+    const rows = dashboard?.graficos?.formas_pagamento || [];
+    return {
+      labels: rows.map((row) => row.label),
+      datasets: [
+        {
+          label: 'Pagamentos',
+          data: rows.map((row) => Number(row.valor || 0)),
+          backgroundColor: rows.map((_, index) => chartPalette[index % chartPalette.length]),
+          borderColor: '#ffffff',
+          borderWidth: 2,
+        },
+      ],
+    };
+  }, [dashboard]);
+
+  const productData = useMemo(() => {
+    const rows = dashboard?.graficos?.produtos_mais_vendidos || [];
+    return {
+      labels: rows.map((row) => row.nome),
+      datasets: [
+        {
+          label: 'Produtos mais vendidos',
+          data: rows.map((row) => Number(row.faturamento || 0)),
+          backgroundColor: 'rgba(245, 158, 11, 0.76)',
+          borderRadius: 6,
+        },
+      ],
+    };
+  }, [dashboard]);
+
+  const goalData = useMemo(() => {
+    const rows = dashboard?.graficos?.metas || [];
+    return {
+      labels: rows.map((row) => row.label),
+      datasets: [
+        {
+          label: 'Metas financeiras',
+          data: rows.map((row) => Number(row.valor || 0)),
+          backgroundColor: ['rgba(37, 99, 235, 0.8)', 'rgba(124, 58, 237, 0.7)'],
+          borderRadius: 6,
+        },
+      ],
+    };
+  }, [dashboard]);
+
+  async function handleExport(formato) {
+    try {
+      setExporting(true);
+
+      if (formato === 'pdf') {
+        window.print();
+        return;
+      }
+
+      await exportDashboardFinanceiro(requestFilters, formato);
+    } catch (exportError) {
+      setError(exportError.message);
+    } finally {
+      setExporting(false);
     }
-  };
+  }
 
-  const accuracyMetrics = getAccuracyMetrics(accuracyValue);
-
-  const revenueData = useMemo(() => ({
-    labels: ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul'],
-    datasets: [
-      {
-        label: 'Faturamento',
-        data: [12000, 15000, 18000, 24000, 19800, 21000, 23000],
-        borderColor: chartColors.navy,
-        backgroundColor: 'rgba(16, 24, 44, 0.08)',
-        pointBackgroundColor: chartColors.navy,
-        pointBorderColor: chartColors.navy,
-        pointRadius: 4,
-        tension: 0.35,
-        fill: true,
-      },
-    ],
-  }), []);
-
-  const funnelData = useMemo(() => ({
-    labels: ['Visitantes', 'Adicoes', 'Checkout', 'Compras'],
-    datasets: [
-      {
-        data: [61, 25, 9, 5],
-        backgroundColor: [chartColors.navy, chartColors.slate, chartColors.sky, chartColors.gold],
-        borderColor: '#ffffff',
-        borderWidth: 3,
-      },
-    ],
-  }), []);
-
-  const productData = useMemo(() => ({
-    labels: ['Vela de Soja', 'Ima Aparecida', 'Vela de Mirra', 'Vela de Incenso', 'Terco Oliveira', 'Terco Madeira'],
-    datasets: [
-      {
-        label: 'Unidades vendidas',
-        data: [100, 42, 36, 31, 24, 18],
-        backgroundColor: 'rgba(16, 24, 44, 0.12)',
-        borderColor: chartColors.navy,
-        borderWidth: 2,
-        borderRadius: 6,
-      },
-    ],
-  }), []);
-
-  const satisfactionData = useMemo(() => ({
-    labels: ['Atendimento', 'Entrega', 'Qualidade', 'Preco', 'Experiencia'],
-    datasets: [
-      {
-        label: 'Satisfacao',
-        data: [0.75, 0.78, 0.92, 0.68, 0.82],
-        borderColor: '#a7824f',
-        backgroundColor: 'rgba(167, 130, 79, 0.22)',
-        pointBackgroundColor: '#a7824f',
-      },
-    ],
-  }), []);
-
-  const accuracyData = useMemo(() => ({
-    labels: ['Acuracidade media', 'Diferenca'],
-    datasets: [
-      {
-        data: [accuracyValue, 100 - accuracyValue],
-        backgroundColor: [accuracyMetrics.color, '#bfc5c8'],
-        borderColor: ['#ffffff', '#ffffff'],
-        borderWidth: 2,
-        cutout: '68%',
-      },
-    ],
-  }), [accuracyValue, accuracyMetrics.color]);
+  const resumo = dashboard?.resumo;
+  const produtos = dashboard?.tabelas?.produtos_mais_vendidos || [];
+  const pedidos = dashboard?.tabelas?.pedidos_recentes || [];
+  const clientes = dashboard?.tabelas?.ranking_clientes || [];
 
   return (
-    <main className={styles.page}>
-      <section className={styles.shell}>
-        <header className={styles.hero}>
-          <img src={logo} alt="Tres Pescadores Store" />
+    <main className={`${styles.page} ${darkMode ? styles.dark : ''}`}>
+      <aside className={styles.sidebar}>
+        <img src={logo} alt="Tres Pescadores Store" />
+        <nav>
+          <a className={styles.activeNav} href="/admin"><FiBarChart2 /> Financeiro</a>
+          <a href="/estoque"><FiShoppingBag /> Estoque</a>
+          <a href="/"><FiActivity /> Loja</a>
+        </nav>
+      </aside>
+
+      <section className={styles.content}>
+        <header className={styles.topbar}>
           <div>
-            <h1>Painel Administrativo</h1>
-            <p>Visao geral e gestao rapida</p>
+            <span className={styles.eyebrow}>Dashboard de faturamento mensal</span>
+            <h1>Visao financeira da loja</h1>
+            <p>Metricas em tempo real baseadas em pedidos pagos, ignorando cancelamentos.</p>
           </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#64748b' }}>
-              <FiUser size={14} />
-              {getAuthUser()?.nome || 'Usuário'}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <button
-                onClick={() => navigate('/')}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 6,
-                  padding: '8px 16px', borderRadius: 12, fontSize: 13, fontWeight: 600,
-                  color: '#5366aa', background: '#f0f2f8', border: 'none', cursor: 'pointer',
-                }}
-              >
-                <FiArrowLeft size={14} />
-                Voltar
-              </button>
-              <Link
-                to="/admin/usuarios"
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 8,
-                  padding: '8px 18px', borderRadius: 12, fontSize: 13, fontWeight: 600,
-                  color: '#fff', background: '#5366aa',
-                  boxShadow: '0 8px 20px rgba(83,102,170,0.25)',
-                  textDecoration: 'none',
-                }}
-              >
-                <FiUsers size={14} />
-                Gerenciar Usuários
-              </Link>
-              <Link
-                to="/estoque"
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 8,
-                  padding: '8px 18px', borderRadius: 12, fontSize: 13, fontWeight: 600,
-                  color: '#08936f', background: '#e6f5f0',
-                  textDecoration: 'none',
-                }}
-              >
-                <FiPackage size={14} />
-                Gerenciar Estoque
-              </Link>
-              <button
-                onClick={() => { clearAuthSession(); navigate('/login'); }}
-                style={{
-                  display: 'inline-flex', alignItems: 'center', gap: 6,
-                  padding: '8px 16px', borderRadius: 12, fontSize: 13, fontWeight: 600,
-                  color: '#b91c1c', background: '#fef2f2', border: 'none', cursor: 'pointer',
-                }}
-              >
-                <FiLogOut size={14} />
-                Sair
-              </button>
-            </div>
+          <div className={styles.actions}>
+            <button type="button" onClick={() => setDarkMode((value) => !value)} title="Alternar tema">
+              {darkMode ? <FiSun /> : <FiMoon />}
+            </button>
+            <button type="button" onClick={() => handleExport('csv')} disabled={exporting} title="Exportar Excel">
+              <FiDownload /> Excel
+            </button>
+            <button type="button" onClick={() => handleExport('pdf')} disabled={exporting} title="Exportar PDF">
+              <FiPrinter /> PDF
+            </button>
           </div>
         </header>
 
-        <section className={styles.kpiGrid} aria-label="Indicadores principais">
-          <article className={styles.kpiCard}>
-            <span>Faturamento mensal</span>
-            <strong>R$ 198.450,90</strong>
-          </article>
-          <article className={styles.kpiCard}>
-            <span>Taxa de conversao</span>
-            <strong>2,35%</strong>
-          </article>
-          <article className={styles.kpiCard}>
-            <span>Ticket medio</span>
-            <strong>R$ 243,65</strong>
-          </article>
-          <article className={styles.kpiCard}>
-            <span>Taxa de recompra</span>
-            <strong>26,8%</strong>
-          </article>
-          <article className={`${styles.kpiCard} ${styles.searchKpi}`}>
-            <span>Palavras mais pesquisadas</span>
-            <strong>{loadingSearches ? 'Carregando...' : topSearch?.palavra || 'Sem dados'}</strong>
-            <div className={styles.searchList}>
-              {topSearches.slice(0, 4).map((item) => (
-                <small key={item.palavra}>
-                  <span>{item.palavra}</span>
-                  <b>{item.total}</b>
-                </small>
-              ))}
-            </div>
-          </article>
+        <section className={styles.filters} aria-label="Filtros financeiros">
+          <label>
+            Periodo
+            <select value={filters.periodo} onChange={(event) => setFilters({ ...filters, periodo: event.target.value })}>
+              <option value="dia">Dia</option>
+              <option value="semana">Semana</option>
+              <option value="mes">Mes</option>
+              <option value="ano">Ano</option>
+              <option value="personalizado">Personalizado</option>
+            </select>
+          </label>
+          {filters.periodo !== 'personalizado' ? (
+            <>
+              <label>
+                Mes
+                <input
+                  type="number"
+                  min="1"
+                  max="12"
+                  value={filters.mes}
+                  onChange={(event) => setFilters({ ...filters, mes: event.target.value })}
+                />
+              </label>
+              <label>
+                Ano
+                <input
+                  type="number"
+                  min="2024"
+                  value={filters.ano}
+                  onChange={(event) => setFilters({ ...filters, ano: event.target.value })}
+                />
+              </label>
+            </>
+          ) : (
+            <>
+              <label>
+                Inicio
+                <input type="date" value={filters.inicio} onChange={(event) => setFilters({ ...filters, inicio: event.target.value })} />
+              </label>
+              <label>
+                Fim
+                <input type="date" value={filters.fim} onChange={(event) => setFilters({ ...filters, fim: event.target.value })} />
+              </label>
+            </>
+          )}
+          <span className={styles.liveBadge}><FiRefreshCw className={loading ? styles.spin : ''} /> Atualiza a cada 60s</span>
         </section>
 
-        <section className={styles.dashboardGrid}>
-          <article className={`${styles.chartBlock} ${styles.wide}`}>
-            <h2>Faturamento ao longo do tempo</h2>
-            <div className={styles.chartCanvas}>
-              <Line
-                data={revenueData}
-                options={{
-                  ...commonOptions,
-                  plugins: { legend: { display: false } },
-                  scales: {
-                    x: { grid: { display: false } },
-                    y: {
-                      min: 12000,
-                      max: 24000,
-                      ticks: { callback: (value) => `R$ ${value}` },
-                      grid: { color: chartColors.grid },
-                    },
-                  },
-                }}
-              />
-            </div>
-          </article>
+        {error && (
+          <div className={styles.errorBox}>
+            <FiAlertTriangle />
+            <span>{error}</span>
+          </div>
+        )}
 
-          <article className={styles.chartBlock}>
-            <h2>Funil de conversao</h2>
-            <div className={styles.chartCanvas}>
-              <Doughnut data={funnelData} options={commonOptions} />
-            </div>
-          </article>
+        {loading && !dashboard ? (
+          <SkeletonDashboard />
+        ) : (
+          <>
+            <section className={styles.kpiGrid} aria-label="Indicadores financeiros">
+              <KpiCard icon={FiDollarSign} label="Faturamento do mes" value={formatMoney(resumo?.faturamento_total_mes)} detail={`Ano: ${formatMoney(resumo?.faturamento_anual)}`} />
+              <KpiCard icon={FiCalendar} label="Faturamento diario" value={formatMoney(dashboard?.previsao_ia?.media_diaria)} detail="Media movel simples" tone="green" />
+              <KpiCard icon={FiShoppingBag} label="Vendas pagas" value={resumo?.quantidade_vendas || 0} detail={`Ticket medio ${formatMoney(resumo?.ticket_medio)}`} tone="amber" />
+              <KpiCard icon={FiTrendingUp} label="Crescimento" value={formatPercent(resumo?.crescimento_percentual)} detail={`Mes anterior ${formatMoney(resumo?.faturamento_mes_anterior)}`} tone="violet" />
+              <KpiCard icon={FiTarget} label="Meta mensal" value={`${Number(resumo?.meta_financeira?.percentual_atingido || 0).toFixed(1)}%`} detail={`${formatMoney(resumo?.meta_financeira?.restante)} restantes`} tone="cyan" />
+              <KpiCard icon={FiActivity} label="Lucro estimado" value={formatMoney(resumo?.lucro_estimado)} detail={`${resumo?.margem_lucro_estimada_percentual || 0}% de margem`} tone="slate" />
+            </section>
 
-          <article className={`${styles.chartBlock} ${styles.productChart}`}>
-            <h2>Produtos mais vendidos</h2>
-            <div className={styles.chartCanvas}>
-              <Bar
-                data={productData}
-                options={{
-                  ...commonOptions,
-                  plugins: { legend: { display: false } },
-                  scales: {
-                    x: { grid: { display: false }, ticks: { maxRotation: 12, minRotation: 12 } },
-                    y: { beginAtZero: true, grid: { color: chartColors.grid } },
-                  },
-                }}
-              />
-            </div>
-          </article>
+            <section className={styles.statusStrip}>
+              <span><b>{resumo?.pedidos?.pendentes || 0}</b> pendentes</span>
+              <span><b>{resumo?.pedidos?.pagos || 0}</b> pagos</span>
+              <span><b>{resumo?.pedidos?.cancelados || 0}</b> cancelados</span>
+              <span><b>{formatMoney(dashboard?.previsao_ia?.faturamento_previsto)}</b> previsao IA</span>
+            </section>
 
-          <article className={styles.chartBlock}>
-            <h2>Satisfacao</h2>
-            <div className={styles.chartCanvas}>
-              <Radar
-                data={satisfactionData}
-                options={{
-                  ...commonOptions,
-                  plugins: { legend: { display: false } },
-                  scales: {
-                    r: {
-                      min: 0,
-                      max: 1,
-                      ticks: { stepSize: 0.2, backdropColor: 'transparent' },
-                      grid: { color: chartColors.grid },
-                      angleLines: { color: chartColors.grid },
-                    },
-                  },
-                }}
-              />
-            </div>
-          </article>
+            {dashboard?.alertas?.length > 0 && (
+              <section className={styles.alerts}>
+                {dashboard.alertas.map((alerta) => (
+                  <article key={alerta.titulo}>
+                    <FiAlertTriangle />
+                    <div>
+                      <strong>{alerta.titulo}</strong>
+                      <p>{alerta.mensagem}</p>
+                    </div>
+                  </article>
+                ))}
+              </section>
+            )}
 
-          <article className={styles.accuracyCard}>
-            <div className={styles.accuracyHeader}>
-              <div className={styles.headerContent}>
-                <div>
-                  <h2>Acuracidade</h2>
-                  <span>{accuracy?.total_auditorias || 0} produtos auditados</span>
+            <section className={styles.chartGrid}>
+              <article className={`${styles.panel} ${styles.wide}`}>
+                <h2>Evolucao do faturamento por dia</h2>
+                <div className={styles.chartCanvas}><Line data={dailyRevenueData} options={chartOptions} /></div>
+              </article>
+              <article className={styles.panel}>
+                <h2>Vendas por categoria</h2>
+                <div className={styles.chartCanvas}><Doughnut data={categoryData} options={{ ...chartOptions, scales: undefined }} /></div>
+              </article>
+              <article className={styles.panel}>
+                <h2>Comparacao entre meses</h2>
+                <div className={styles.chartCanvas}><Bar data={monthlyComparisonData} options={chartOptions} /></div>
+              </article>
+              <article className={styles.panel}>
+                <h2>Formas de pagamento</h2>
+                <div className={styles.chartCanvas}><Doughnut data={paymentData} options={{ ...chartOptions, scales: undefined }} /></div>
+              </article>
+              <article className={styles.panel}>
+                <h2>Produtos mais vendidos</h2>
+                <div className={styles.chartCanvas}><Bar data={productData} options={chartOptions} /></div>
+              </article>
+              <article className={styles.panel}>
+                <h2>Metas financeiras</h2>
+                <div className={styles.chartCanvas}><Bar data={goalData} options={chartOptions} /></div>
+              </article>
+            </section>
+
+            <section className={styles.tablesGrid}>
+              <article className={styles.panel}>
+                <h2>Pedidos recentes</h2>
+                <div className={styles.tableWrap}>
+                  <table>
+                    <thead><tr><th>Pedido</th><th>Cliente</th><th>Status</th><th>Total</th></tr></thead>
+                    <tbody>
+                      {pedidos.map((pedido) => (
+                        <tr key={pedido.id}>
+                          <td>{pedido.numero}</td>
+                          <td>{pedido.cliente}</td>
+                          <td><span className={styles.status}>{pedido.status}</span></td>
+                          <td>{formatMoney(pedido.total)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <img src={accuracyMetrics.image} alt={accuracyMetrics.label} className={styles.headerNsaImage} />
-              </div>
-              {loadingAccuracy && <FiRefreshCw className={styles.loadingIcon} />}
-            </div>
-            <div className={styles.accuracyChart}>
-              <Doughnut
-                data={accuracyData}
-                options={{
-                  responsive: true,
-                  maintainAspectRatio: false,
-                  plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                      callbacks: {
-                        label: (context) => `${context.label}: ${Number(context.raw).toFixed(2)}%`,
-                      },
-                    },
-                  },
-                }}
-              />
-              <div className={styles.accuracyValue}>
-                <strong>{loadingAccuracy ? '--' : `${accuracyValue.toFixed(2)}%`}</strong>
-                <span>Acuracidade media</span>
-              </div>
-            </div>
-            {accuracyError && <p className={styles.errorText}>{accuracyError}</p>}
-          </article>
-        </section>
+              </article>
+
+              <article className={styles.panel}>
+                <h2>Produtos mais vendidos</h2>
+                <div className={styles.tableWrap}>
+                  <table>
+                    <thead><tr><th>Produto</th><th>Qtd.</th><th>Faturamento</th><th>Lucro</th></tr></thead>
+                    <tbody>
+                      {produtos.map((produto) => (
+                        <tr key={produto.id}>
+                          <td>{produto.nome}</td>
+                          <td>{produto.quantidade}</td>
+                          <td>{formatMoney(produto.faturamento)}</td>
+                          <td>{formatMoney(produto.lucro_estimado)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+
+              <article className={`${styles.panel} ${styles.clientsPanel}`}>
+                <h2><FiUsers /> Clientes que mais compram</h2>
+                <div className={styles.clientList}>
+                  {clientes.map((cliente, index) => (
+                    <span key={`${cliente.id}-${index}`}>
+                      <b>{index + 1}. {cliente.nome}</b>
+                      <small>{cliente.pedidos} pedidos · {formatMoney(cliente.faturamento)}</small>
+                    </span>
+                  ))}
+                </div>
+              </article>
+            </section>
+          </>
+        )}
       </section>
     </main>
   );

@@ -1,17 +1,15 @@
 const AppError = require('./appError');
 
-function authorize(...allowedRoles) {
-  return (req, res, next) => {
-    if (!req.user) {
-      return next(new AppError(401, 'Authentication required'));
-    }
+module.exports = function authorize(roles = []) {
+  const allowedRoles = Array.isArray(roles) ? roles : [roles];
 
-    if (!allowedRoles.includes(req.user.tipo_usuario)) {
-      return next(new AppError(403, 'Acesso restrito. Permissão insuficiente.'));
+  return (req, res, next) => {
+    const userRole = req.user?.tipo_usuario;
+
+    if (!userRole || !allowedRoles.includes(userRole)) {
+      return next(new AppError(403, 'Access restricted to authorized management users'));
     }
 
     return next();
   };
-}
-
-module.exports = authorize;
+};
